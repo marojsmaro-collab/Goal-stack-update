@@ -23,9 +23,11 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Create Android project
+      - name: Create Android project and Stack app
+        shell: bash
         run: |
-          mkdir -p app/src/main/assets app/src/main/java/com/stack/savings app/src/main/res/drawable-nodpi
+          set -euo pipefail
+          mkdir -p app/src/main/assets app/src/main/java/com/amar/stack app/src/main/res/drawable-nodpi
           cat > settings.gradle <<'GRADLE'
           pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
           dependencyResolutionManagement { repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS); repositories { google(); mavenCentral() } }
@@ -40,23 +42,20 @@ jobs:
           cat > app/build.gradle <<'GRADLE'
           plugins { id 'com.android.application' }
           android {
-              namespace 'com.stack.savings'
+              namespace 'com.amar.stack'
               compileSdk 35
               defaultConfig {
-                  applicationId 'com.stack.savings'
+                  applicationId 'com.amar.stack'
                   minSdk 23
                   targetSdk 35
-                  versionCode ${{ github.run_number }}
+                  versionCode 9000 + ${{ github.run_number }}
                   versionName "1.0.${{ github.run_number }}"
               }
-              buildTypes {
-                  release { signingConfig signingConfigs.debug }
-              }
+              buildTypes { release { signingConfig signingConfigs.debug } }
           }
           GRADLE
           cat > app/src/main/AndroidManifest.xml <<'XML'
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-              <uses-permission android:name="android.permission.INTERNET"/>
               <application android:allowBackup="true" android:label="Stack" android:theme="@android:style/Theme.Material.Light.NoActionBar" android:usesCleartextTraffic="false" android:icon="@drawable/ic_launcher">
                   <activity android:name=".MainActivity" android:exported="true" android:screenOrientation="portrait">
                       <intent-filter>
@@ -67,14 +66,13 @@ jobs:
               </application>
           </manifest>
           XML
-          cat > app/src/main/java/com/stack/savings/MainActivity.java <<'JAVA'
-          package com.stack.savings;
+          cat > app/src/main/java/com/amar/stack/MainActivity.java <<'JAVA'
+          package com.amar.stack;
           import android.app.Activity;
           import android.os.Bundle;
           import android.webkit.WebSettings;
           import android.webkit.WebView;
           import android.webkit.WebViewClient;
-          import android.view.Window;
           import android.graphics.Color;
           public class MainActivity extends Activity {
               private WebView web;
@@ -84,11 +82,11 @@ jobs:
                   getWindow().setNavigationBarColor(Color.BLACK);
                   web = new WebView(this);
                   web.setBackgroundColor(Color.BLACK);
-                  WebSettings s = web.getSettings();
-                  s.setJavaScriptEnabled(true);
-                  s.setDomStorageEnabled(true);
-                  s.setAllowFileAccess(true);
-                  s.setDefaultTextEncodingName("UTF-8");
+                  WebSettings settings = web.getSettings();
+                  settings.setJavaScriptEnabled(true);
+                  settings.setDomStorageEnabled(true);
+                  settings.setAllowFileAccess(true);
+                  settings.setDefaultTextEncodingName("UTF-8");
                   web.setWebViewClient(new WebViewClient());
                   setContentView(web);
                   web.loadUrl("file:///android_asset/index.html");
@@ -102,10 +100,18 @@ jobs:
                     <!doctype html>
           <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#000"><meta name="color-scheme" content="dark"><title>Stack</title><link rel="stylesheet" href="style.css"></head>
           <body><div class="app"><header class="top"><div class="brand">Stack</div><button class="cur" id="curBtn" aria-label="Change country and currency">EGP</button></header><main><h1 class="big" id="sumBig">0</h1><p class="sub" id="sumSub"></p><button class="btn primary block" id="newGoal">New goal</button><div class="list" id="goalList"></div></main></div>
-          <div class="wrap" id="wrap" hidden><div class="sheet" role="dialog" aria-modal="true" aria-labelledby="shTitle"><h2 id="shTitle"></h2><div id="shBody"></div><div class="err" id="shErr" role="alert"></div><div class="acts" id="shActs"></div></div></div><div class="toast" id="toast" role="status"></div><script src="app.js"></script></body></html>
+          <div class="wrap" id="wrap" hidden><div class="sheet" role="dialog" aria-modal="true" aria-labelledby="shTitle"><h2 id="shTitle"></h2><div id="shBody"></div><div class="err" id="shErr" role="alert"></div><div class="acts" id="shActs"></div></div></div><div class="toast" id="toast" role="status"></div>
+          <div class="celebrate" id="celebrate" hidden>
+            <canvas id="confetti" aria-hidden="true"></canvas>
+            <section class="congrats-card" role="dialog" aria-modal="true" aria-labelledby="congratsTitle">
+              <h2 id="congratsTitle">CONGRATS</h2>
+              <p>go ahead and buy ur favourite thing bro have fun :)</p>
+              <button class="btn primary" id="congratsClose" type="button">Let's go</button>
+            </section>
+          </div><script src="app.js"></script></body></html>
           HTML
           cat > app/src/main/assets/app.js <<'JS'
-                    (()=>{"use strict";
+          (()=>{"use strict";
           const $=id=>document.getElementById(id), KEY="stack.v1";
           const mk=(tag,cls,txt)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(txt!==undefined)n.textContent=txt;return n};
           const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
@@ -121,20 +127,88 @@ jobs:
           const fmt=n=>new Intl.NumberFormat(undefined,{maximumFractionDigits:2}).format(n)+" "+state.currency;
           const parse=s=>{s=String(s||"").replace(/\s/g,"");if(!s)return NaN;if(s.includes(",")&&s.includes("."))s=s.replace(/,/g,"");else if(/^\d+,\d{1,2}$/.test(s))s=s.replace(",",".");else s=s.replace(/,/g,"");const n=Number(s);return Number.isFinite(n)&&n>=0&&n<=1e9?round(n):NaN};
           let toastTimer;function toast(s){const t=$("toast");t.textContent=s;t.classList.add("show");clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.remove("show"),2300)}
+          
+          let confettiFrame=0;
+          function stopConfetti(){if(confettiFrame)cancelAnimationFrame(confettiFrame);confettiFrame=0;const canvas=$("confetti");if(canvas){const ctx=canvas.getContext("2d");ctx&&ctx.clearRect(0,0,canvas.width,canvas.height)}}
+          function closeCongrats(){ $("celebrate").hidden=true;stopConfetti() }
+          function celebrate(){
+           const overlay=$("celebrate"); if(!overlay||!overlay.hidden)return;
+           overlay.hidden=false;
+           const canvas=$("confetti"),ctx=canvas.getContext("2d"); if(!ctx)return;
+           const dpr=Math.min(window.devicePixelRatio||1,2),w=window.innerWidth,h=window.innerHeight;
+           canvas.width=Math.floor(w*dpr);canvas.height=Math.floor(h*dpr);canvas.style.width=w+"px";canvas.style.height=h+"px";ctx.setTransform(dpr,0,0,dpr,0,0);
+           const colors=["#ffffff","#f6c453","#70d6ff","#ff70a6","#9bffb2","#b8a2ff"];
+           const pieces=Array.from({length:150},()=>({x:Math.random()*w,y:-Math.random()*h*.9,vx:(Math.random()-.5)*3,vy:2+Math.random()*4,rotation:Math.random()*Math.PI*2,spin:(Math.random()-.5)*.18,width:4+Math.random()*5,height:7+Math.random()*7,color:colors[Math.floor(Math.random()*colors.length)]}));
+           const started=performance.now();
+           function draw(now){
+             ctx.clearRect(0,0,w,h);
+             for(const p of pieces){p.x+=p.vx;p.y+=p.vy;p.vy+=.035;p.rotation+=p.spin;if(p.y>h+20){p.y=-20;p.x=Math.random()*w;p.vy=2+Math.random()*3}ctx.save();ctx.translate(p.x,p.y);ctx.rotate(p.rotation);ctx.fillStyle=p.color;ctx.fillRect(-p.width/2,-p.height/2,p.width,p.height);ctx.restore()}
+             if(now-started<5200)confettiFrame=requestAnimationFrame(draw);else{confettiFrame=0;ctx.clearRect(0,0,w,h)}
+           }
+           stopConfetti();confettiFrame=requestAnimationFrame(draw);
+          }
+          
           function close(){ $("wrap").hidden=true }
           function showSheet(title,body,actions){$("shTitle").textContent=title;$("shBody").replaceChildren(body);$("shErr").textContent="";const a=$("shActs");a.replaceChildren();actions.forEach(x=>{const b=mk("button","btn "+(x.primary?"primary":"ghost"),x.label);b.onclick=()=>{const e=x.run?.();if(e)$("shErr").textContent=e;else close()};a.append(b)});$("wrap").hidden=false}
           function pickCountry(){const body=mk("div","picker"),search=mk("input","country-search"),list=mk("div","country-list");search.type="search";search.placeholder="Search countries";search.autocomplete="off";search.setAttribute("aria-label","Search countries");body.append(search,list);
           function draw(q=""){list.replaceChildren();q=q.trim().toLowerCase();const found=countries.filter(c=>c.name.toLowerCase().includes(q)||c.code.toLowerCase().includes(q)||c.currency.toLowerCase().includes(q));if(!found.length){list.append(mk("p","empty-result","No countries found"));return}found.forEach(c=>{const b=mk("button","country-row"),name=mk("span","country-name",c.name),cur=mk("span","country-currency",c.currency);b.append(name,cur);b.onclick=()=>{state.country=c.code;state.currency=c.currency;save();render();close()};list.append(b)})}
           search.addEventListener("input",()=>draw(search.value));draw();showSheet("Choose your country",body,[{label:"Cancel"}]);setTimeout(()=>search.focus(),80)}
           function addGoal(){const body=mk("div","fields"),inputs={};[["name","What are you saving for","PlayStation 5","text"],["target","Price ("+state.currency+")","25000","decimal"],["saved","Already saved (optional)","0","decimal"]].forEach(([id,label,ph,mode])=>{const l=mk("label","field");l.append(mk("span","",label));const i=mk("input");i.placeholder=ph;i.inputMode=mode;i.autocomplete="off";l.append(i);inputs[id]=i;body.append(l)});
-          showSheet("New goal",body,[{label:"Cancel"},{label:"Create goal",primary:true,run:()=>{const name=inputs.name.value.trim(),target=parse(inputs.target.value),saved=inputs.saved.value.trim()?parse(inputs.saved.value):0;if(!name)return"Enter a name for the goal";if(!(target>0))return"Enter a price above 0";if(Number.isNaN(saved))return"Already saved must be a number";state.goals.unshift({id:uid(),name:name.slice(0,40),target,saved});save();render();if(saved>=target)toast("Goal reached")}}])}
+          showSheet("New goal",body,[{label:"Cancel"},{label:"Create goal",primary:true,run:()=>{const name=inputs.name.value.trim(),target=parse(inputs.target.value),saved=inputs.saved.value.trim()?parse(inputs.saved.value):0;if(!name)return"Enter a name for the goal";if(!(target>0))return"Enter a price above 0";if(Number.isNaN(saved))return"Already saved must be a number";state.goals.unshift({id:uid(),name:name.slice(0,40),target,saved});save();render();if(saved>=target)celebrate()}}])}
           function updateGoal(g){const body=mk("div","fields");body.append(mk("p","muted",fmt(g.saved)+" of "+fmt(g.target)));const l=mk("label","field");l.append(mk("span","","Amount ("+state.currency+")"));const i=mk("input");i.inputMode="decimal";i.placeholder="500";l.append(i);body.append(l);
-          showSheet(g.name,body,[{label:"Withdraw",run:()=>change(-1)},{label:"Add",primary:true,run:()=>change(1)}]);function change(sign){const n=parse(i.value);if(!(n>0))return"Enter an amount above 0";if(sign<0&&n>g.saved)return"You only have "+fmt(g.saved)+" saved here";const before=g.saved;g.saved=round(g.saved+sign*n);save();render();if(before<g.target&&g.saved>=g.target)toast("Goal reached");else toast(sign<0?"Withdrawn "+fmt(n):"Added "+fmt(n))}}
+          showSheet(g.name,body,[{label:"Withdraw",run:()=>change(-1)},{label:"Add",primary:true,run:()=>change(1)}]);function change(sign){const n=parse(i.value);if(!(n>0))return"Enter an amount above 0";if(sign<0&&n>g.saved)return"You only have "+fmt(g.saved)+" saved here";const before=g.saved;g.saved=round(g.saved+sign*n);save();render();if(before<g.target&&g.saved>=g.target)celebrate();else toast(sign<0?"Withdrawn "+fmt(n):"Added "+fmt(n))}}
           function render(){$("curBtn").textContent=state.currency;let saved=0,target=0,reached=0;state.goals.forEach(g=>{saved+=g.saved;target+=g.target;if(g.saved>=g.target)reached++});$("sumBig").textContent=fmt(round(saved));$("sumSub").textContent=state.goals.length?"of "+fmt(round(target))+" across "+state.goals.length+" "+(state.goals.length===1?"goal":"goals")+(reached?", "+reached+" reached":""):"Saved across all goals";const list=$("goalList");list.replaceChildren();if(!state.goals.length){list.style.borderTop="0";const e=mk("div","empty");e.append(mk("p","","Name what you want to buy and set its price. Add money as you save and watch the bar fill."));list.append(e);return}list.style.borderTop="";state.goals.forEach(g=>{const done=g.saved>=g.target,pct=Math.min(100,Math.floor(g.saved/g.target*100)),card=mk("article","goal"+(done?" done":"")),head=mk("div","goal-head");head.append(mk("div","goal-name",g.name),mk("div","goal-pct",pct+"%"));card.append(head,mk("div","goal-amt",fmt(g.saved)+" of "+fmt(g.target)));const bar=mk("div","bar"),fill=mk("i");fill.style.width=pct+"%";bar.append(fill);card.append(bar);const foot=mk("div","goal-foot"),actions=mk("div","goal-actions");foot.append(mk("div","goal-left",done?"Goal complete":fmt(round(g.target-g.saved))+" to go"));const del=mk("button","del","Delete");del.onclick=()=>showSheet("Delete goal",mk("p","muted",'Delete "'+g.name+'" and its saved amount? This cannot be undone.'),[{label:"Keep"},{label:"Delete",primary:true,run:()=>{state.goals=state.goals.filter(x=>x.id!==g.id);save();render()}}]);const upd=mk("button","mini solid","Update");upd.onclick=()=>updateGoal(g);actions.append(del,upd);foot.append(actions);card.append(foot);list.append(card)})}
-          $("newGoal").onclick=addGoal;$("curBtn").onclick=pickCountry;$("wrap").addEventListener("click",e=>{if(e.target===$("wrap"))close()});document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!$("wrap").hidden)close()});render();if(!state.country)pickCountry();
+          $("newGoal").onclick=addGoal;$("congratsClose").onclick=closeCongrats;$("curBtn").onclick=pickCountry;$("wrap").addEventListener("click",e=>{if(e.target===$("wrap"))close()});document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!$("wrap").hidden)close()});render();if(!state.country)pickCountry();
           })();
           JS
           cat > app/src/main/assets/style.css <<'CSS'
-                    *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}html{-webkit-text-size-adjust:100%}[hidden]{display:none!important}html,body{margin:0;background:#000;color:#f4f4f4}body{font:16px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,system-ui,sans-serif;min-height:100vh;padding-top:env(safe-area-inset-top,0px);-webkit-font-smoothing:antialiased}button,input{font:inherit;color:inherit}button{cursor:pointer;background:none;border:0;padding:0}:focus-visible{outline:2px solid #fff;outline-offset:2px}.app{max-width:520px;margin:auto;padding:0 20px calc(48px + env(safe-area-inset-bottom,0px))}.top{height:60px;display:flex;align-items:center;justify-content:space-between}.brand{font-size:18px;font-weight:700;letter-spacing:-.02em}.cur{font-size:14px;color:#999;padding:8px 0 8px 12px}.big{font-size:44px;line-height:1.05;font-weight:600;letter-spacing:-.03em;margin:18px 0 6px;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}.sub{font-size:15px;color:#999;margin:0 0 28px}.btn{min-height:50px;padding:0 22px;border:1px solid #333;border-radius:14px;font-weight:600;display:inline-flex;align-items:center;justify-content:center}.primary{background:#fff;color:#000;border-color:#fff}.block{width:100%}.list{margin-top:24px;border-top:1px solid #222}.goal{padding:22px 0;border-bottom:1px solid #222}.goal-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px}.goal-name{font-size:18px;font-weight:600;overflow-wrap:anywhere}.goal-pct{font-size:15px;color:#999;flex:none}.goal-amt{font-size:15px;color:#999;margin:4px 0 14px;overflow-wrap:anywhere}.bar{height:4px;background:#333;border-radius:4px;overflow:hidden}.bar i{display:block;height:100%;background:#fff;border-radius:4px;transition:width .65s cubic-bezier(.2,.75,.25,1);box-shadow:0 0 9px #ffffff55}.goal-foot{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:14px}.goal-left,.muted{font-size:14px;color:#999}.goal-actions{display:flex;align-items:center;gap:6px}.mini{height:38px;padding:0 16px;border:1px solid #333;border-radius:10px;font-size:14px;font-weight:600}.solid{background:#fff;color:#000;border-color:#fff}.del{padding:10px 8px;color:#666;font-size:14px}.empty{padding:56px 0 24px}.empty p{color:#999;max-width:34ch}.wrap{position:fixed;inset:0;z-index:20;background:#000b;display:flex;align-items:flex-end;justify-content:center}.sheet{width:100%;max-width:520px;max-height:92vh;overflow:auto;background:#000;border:1px solid #333;border-bottom:0;border-radius:22px 22px 0 0;padding:22px 20px calc(22px + env(safe-area-inset-bottom,0px))}.sheet h2{font-size:20px;margin:0 0 14px}.field{display:block;margin-top:14px}.field span{display:block;font-size:13px;color:#999;margin-bottom:6px}.field input,.country-search{width:100%;height:50px;border:1px solid #333;border-radius:12px;background:#080808;padding:0 14px;outline:none}.field input:focus,.country-search:focus{border-color:#fff}.err{min-height:20px;color:#ff7777;font-size:14px;margin-top:12px}.acts{display:flex;gap:10px;margin-top:8px}.acts .btn{flex:1}.picker{min-height:45vh}.country-search{margin-bottom:12px}.country-list{max-height:48vh;overflow:auto;overscroll-behavior:contain}.country-row{width:100%;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 4px;border-bottom:1px solid #222;text-align:left}.country-row:active{background:#171717}.country-name{font-size:15px}.country-currency{font-size:13px;color:#999}.empty-result{padding:20px 4px;color:#999}.toast{position:fixed;left:50%;bottom:calc(28px + env(safe-area-inset-bottom,0px));transform:translate(-50%,12px);opacity:0;pointer-events:none;z-index:30;background:#fff;color:#000;padding:11px 18px;border-radius:99px;font-size:14px;font-weight:600;transition:opacity .2s,transform .2s;max-width:90vw;text-align:center}.toast.show{opacity:1;transform:translate(-50%,0)}@media(prefers-reduced-motion:reduce){*{transition:none!important}}
-          CSS
-          echo 'iVBORw0KGgoAAAANSUhEUgAAAgAAAAIACAYAAAD0eNT6AAABCGlDQ1BJQ0MgUHJvZmlsZQAAeJxjYGA8wQAELAYMDLl5JUVB7k4KEZFRCuwPGBiBEAwSk4sLGHADoKpv1yBqL+viUYcLcKakFicD6Q9ArFIEtBxopAiQLZIOYWuA2EkQtg2IXV5SUAJkB4DYRSFBzkB2CpCtkY7ETkJiJxcUgdT3ANk2uTmlyQh3M/Ck5oUGA2kOIJZhKGYIYnBncAL5H6IkfxEDg8VXBgbmCQixpJkMDNtbGRgkbiHEVBYwMPC3MDBsO48QQ4RJQWJRIliIBYiZ0tIYGD4tZ2DgjWRgEL7AwMAVDQsIHG5TALvNnSEfCNMZchhSgSKeDHkMyQx6QJYRgwGDIYMZAKbWPz9HbOBQAAAo80lEQVR42u3de1cby5XG4Xfvbt242OZ4Tk6StTJr5vt/qsxak2Qc21yFEFLXnj+quiWEBAJzFb8ni+CDBY2F6Hprd9Vu++PoMLSJhaQkKSRZeZPC8kclyVIqH3dJpvk8lJpG8/lcs6bR3JJCUrRfphyt/WpJAABgG2a2GHFdqsxllUu1q/ZaZqbKXbVCZo1cLpOVsdbyIGz5v3yLw90Y/Fc/CgAAXlaEFBFKkRQR3Z+7uXs7W187YpsUpnrLzLHxo8vlgxShUCgpKVlSslBsqC/EyucCAIAtA4CWKvGR3yJCiiaPw2by8hhbO2LfFwBKegiPOyNBKB84ktSkuZpo1KgEgDWl/1j+AqQAAAAeNPjLytBaJvcWkkdShKlR5L9wl9tiyr1aGdiiAmDlwbFUV+im/HnWH6EIU2oiv+VDKe4c3duvyyoAAAAekwRShFIKmZLCTBYhmSlUKcLyQoFbs21brQBsLtevn/e3n2VKkRf5pfabiaSIVEoSN4/b/TGY+gMA8KAxf3XsDFNYnnhbCpl5/liS5KGIJJWFg7EyhNdrCgvr6w12e9lfKnP8Ji2qADkIhNJW4zshAACAX6kChHI13uRSCnmp2FuZhbuZbM3S/e0WAdpiI+CiWhBKKeVLACktLgMEk3sAAF66KtCU91bW4JlbV4nP8/ibi+/uDABtuWB58E+pyYO9pJRyuT9/TErJlEoYSEzwAQB4/gCQXPLIk/VYXM6PlJRKjx7J5B6LYn7E/RWAWAoC7VaCUChSKFKjUBnw02JfIhUAAABeLAKUcXdx+b1ydZV6STJzpVg0/zFt0QfAbrzP+/zbL9o0SU1EWQOQ0wazfgAAXjwD5Am4lUX5ks
+          :root{
+            --bg:#000;
+            --tx:#f4f4f4;
+            --mu:#8c8c8c;
+            --dim:#4a4a4a;
+            --line:#222;
+            --line2:#333;
+            --pad:20px;
+          }
+          *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+          html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+          [hidden]{display:none !important}
+          html,body{margin:0;background:var(--bg);color:var(--tx)}
+          body{
+            font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Inter,system-ui,sans-serif;
+            font-size:16px;line-height:1.4;min-height:100vh;
+            -webkit-font-smoothing:antialiased;
+            padding-top:env(safe-area-inset-top,0px);
+          }
+          button,input{font:inherit;color:inherit}
+          button{cursor:pointer;background:none;border:0;padding:0}
+          :focus-visible{outline:2px solid #fff;outline-offset:2px}
+          
+          .app{max-width:520px;margin:0 auto;padding:0 var(--pad) calc(48px + env(safe-area-inset-bottom,0px))}
+          .top{display:flex;align-items:center;justify-content:space-between;height:60px}
+          .brand{font-weight:700;font-size:18px;letter-spacing:-.02em}
+          .cur{color:var(--mu);font-size:14px;padding:8px 0 8px 12px}
+          
+          h1.big{font-size:44px;line-height:1.05;font-weight:600;letter-spacing:-.03em;margin:18px 0 6px;font-variant-numeric:tabular-nums;word-break:break-word}
+          .sub{color:var(--mu);font-size:15px;margin:0 0 28px}
+          
+          .btn{display:inline-flex;align-items:center;justify-content:center;height:50px;padding:0 22px;border-radius:14px;font-weight:600;font-size:16px;border:1px solid var(--line2);user-select:none}
+          .btn.primary{background:#fff;color:#000;border-color:#fff}
+          .btn.primary:active{background:#d8d8d8}
+          .btn.ghost:active{background:#161616}
+          .btn.block{width:100%}
+          .btn[disabled]{opacity:.35;pointer-events:none}
+          .link{color:var(--mu);font-size:14px;padding:10px 0}
+          .link:active{color:#fff}
+          
+          .list{border-top:1px solid var(--line);margin-top:24px}
+          .goal{padding:22px 0;border-bottom:1px solid var(--line)}
+          .goal-head{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
+          .goal-name{font-size:18px;font-weight:600;letter-spacing:-.01em;overflow-wrap:anywhere}
+          .goal-pct{font-variant-numeric:tabular-nums;color:var(--mu);font-size:15px;flex:none}
+          .goal-amt{color:var(--mu);font-size:15px;margin:4px 0 14px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+          .bar{height:4px;border-radius:4px;background:var(--line2);overflow:hidden}
+          .bar>i{display:block;height:100%;background:#fff;border-radius:4px;transition:width .45s ease}
+          .goal-foot{display:flex;justify-content:space-between;align-items:center;margin-top:14px;gap:12px}
+          
